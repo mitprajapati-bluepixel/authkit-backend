@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from collections.abc import Generator
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from app.core.config import get_settings
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _build_engine():
+    settings = get_settings()
+    connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+    return create_engine(settings.database_url, connect_args=connect_args, future=True)
+
+
+engine = _build_engine()
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def init_db() -> None:
+    from app.models import entities  # noqa: F401
+    Base.metadata.create_all(bind=engine)
+    _ensure_project_token_columns()
+
+
+def _ensure_project_token_columns() -> None:
+    """Idempotently add new columns to existing SQLite databases."""
+    if not str(engine.url).startswith("sqlite"):
+        return
+    project_migrations = [
+        ("access_token_ttl_seconds", "INTEGER NOT NULL DEFAULT 900"),
+        ("refresh_token_ttl_seconds", "INTEGER NOT NULL DEFAULT 2592000"),
+        ("otp_ttl_seconds", "INTEGER NOT NULL DEFAULT 300"),
+        ("dev_otp_code", "VARCHAR(16) DEFAULT '123456'"),
+        ("require_verified_email", "INTEGER NOT NULL DEFAULT 1"),
+        ("allow_signup", "INTEGER NOT NULL DEFAULT 1"),
+        ("allow_forgot_password", "INTEGER NOT NULL DEFAULT 1"),
+        ("min_password_length", "INTEGER NOT NULL DEFAULT 6"),
+        ("max_failed_login_attempts", "INTEGER NOT NULL DEFAULT 5"),
+        ("lockout_seconds", "INTEGER NOT NULL DEFAULT 900"),
+        ("max_concurrent_sessions", "INTEGER NOT NULL DEFAULT 5"),
+        ("refresh_reuse_detection", "INTEGER NOT NULL DEFAULT 1"),
+        ("allowed_sha256", "VARCHAR(512)"),
+        ("terms_url", "VARCHAR(512)"),
+        ("privacy_url", "VARCHAR(512)"),
+    ]
+    user_migrations = [
+        ("role", "VARCHAR(32) NOT NULL DEFAULT 'user'"),
+        ("disabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("locked_until", "INTEGER NOT NULL DEFAULT 0"),
+    ]
+    with engine.begin() as conn:
+        proj_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(projects)")).fetchall()}
+        for col_name, col_def in project_migrations:
+            if col_name not in proj_cols:
+                conn.execute(text(f"ALTER TABLE projects ADD COLUMN {col_name} {col_def}"))
+
+        user_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(end_users)")).fetchall()}
+        for col_name, col_def in user_migrations:
+            if col_name not in user_cols:
+                conn.execute(text(f"ALTER TABLE end_users ADD COLUMN {col_name} {col_def}"))
+
+
+def get_db() -> Generator[Session, None, None]:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

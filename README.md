@@ -1,17 +1,32 @@
-# AuthKit Cloud Backend
+# AuthKit Cloud Backend (FastAPI)
 
-Standalone Python 3 backend for AuthKit Cloud (Developer Portal, Project Keys, Plan Enforcement, End-User Auth, and JWT Token Issuance/Verification).
+Modular FastAPI + SQLAlchemy + PyJWT backend for AuthKit Cloud (Developer Portal, Project Keys, Plan Enforcement, End-User Auth, OTP Verification, and Swagger/OpenAPI Docs).
+
+## Setup
+
+```bash
+cd authkit-backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
 ## Run Locally
 
 ```bash
-python3 server.py --host 127.0.0.1 --port 8080
+python run.py
+# or: uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
 ```
+
+- **Swagger UI:** `http://127.0.0.1:8080/docs`
+- **ReDoc:** `http://127.0.0.1:8080/redoc`
+- **OpenAPI JSON:** `http://127.0.0.1:8080/openapi.json`
 
 ## Run Tests
 
 ```bash
-python3 -m unittest test_server.py -v
+pytest -v
 ```
 
 ## Android Emulator Connection
