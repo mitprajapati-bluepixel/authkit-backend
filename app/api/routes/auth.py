@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Union
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
@@ -114,7 +116,7 @@ def auth_remote_config(
 
 @router.post(
     "/otp/verify",
-    response_model=SessionResponse | VerifyOtpResponse,
+    response_model=Union[SessionResponse, VerifyOtpResponse],
     responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 429: {"model": ErrorResponse}},
     summary="Verify OTP Code",
     dependencies=[Depends(enforce_auth_rate_limit)],

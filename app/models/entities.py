@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,7 +33,7 @@ class Project(Base):
     access_token_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=900)
     refresh_token_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=2_592_000)
     otp_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
-    dev_otp_code: Mapped[str | None] = mapped_column(String(16), nullable=True, default="123456")
+    dev_otp_code: Mapped[Optional[str]] = mapped_column(String(16), nullable=True, default="123456")
 
     # Auth Policy & Security Controls
     require_verified_email: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -42,9 +44,9 @@ class Project(Base):
     lockout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=900)
     max_concurrent_sessions: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     refresh_reuse_detection: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    allowed_sha256: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    terms_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    privacy_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    allowed_sha256: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    terms_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    privacy_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
 
     created_at: Mapped[int] = mapped_column(Integer, nullable=False)
 
@@ -58,7 +60,7 @@ class EndUser(Base):
         String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
     identifier: Mapped[str] = mapped_column(String(255), nullable=False)
-    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    display_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     salt: Mapped[str] = mapped_column(String(64), nullable=False)
     verified: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
