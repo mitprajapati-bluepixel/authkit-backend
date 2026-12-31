@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import secrets
 import time
 
@@ -171,6 +172,96 @@ def get_remote_sdk_config(db: Session, project: Project) -> RemoteSdkConfigRespo
     )
 
 
+def _flatten_widgets(widgets: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for w in widgets:
+        if not isinstance(w, dict):
+            continue
+        out.append(w)
+        children = w.get("children")
+        if isinstance(children, list) and children:
+            out.extend(_flatten_widgets(children))
+    return out
+
+
+_PRESET_REGEXES: dict[str, tuple[str, str]] = {
+    "email": (r"^[^\s@]+@[^\s@]+\.[^\s@]+$", "Enter a valid email address."),
+    "phone_e164": (r"^\+?[1-9]\d{7,14}$", "Enter a valid phone number (8-15 digits)."),
+    "medium_password": (r"^(?=.*[A-Z])(?=.*\d).{8,}$", "Password needs 8+ chars, an uppercase letter, and a number."),
+    "strong_password": (r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$", "Use 8+ chars with upper, lower, number, and symbol."),
+    "digits_6": (r"^\d{6}$", "Enter the 6-digit code."),
+}
+
+
+def _validate_signup_widgets(preset_cfg: dict, payload: AuthSignupRequest) -> None:
+    screens = preset_cfg.get("screens") if isinstance(preset_cfg, dict) else None
+    signup_screen = screens.get("signup") if isinstance(screens, dict) else None
+    if not isinstance(signup_screen, dict) or signup_screen.get("enabled") is False:
+        return
+    widgets = _flatten_widgets(signup_screen.get("widgets") or [])
+    for w in widgets:
+        wtype = w.get("type", "")
+        role = w.get("fieldRole", "")
+        if wtype not in (
+            "identifier_input",
+            "password_input",
+            "full_name_input",
+            "phone_input",
+            "custom_input",
+        ):
+            continue
+        if role == "confirm_password":
+            continue
+
+        if wtype == "identifier_input" or role == "identifier":
+            val = payload.identifier or ""
+        elif wtype == "password_input" or role == "password":
+            val = payload.password or ""
+        elif wtype == "full_name_input" or role == "full_name":
+            val = payload.fullName or ""
+        elif wtype == "phone_input" or role == "phone":
+            val = (
+                payload.identifier
+                if payload.channel == "phone"
+                else payload.customFields.get("phone", "")
+            )
+        else:
+            key = (w.get("fieldKey") or w.get("id") or "").strip()
+            val = payload.customFields.get(key, "") if key else ""
+
+        label = w.get("text") or w.get("placeholder") or "Field"
+        if w.get("required") and not val.strip():
+            msg = (w.get("requiredErrorMessage") or "").strip() or f"{label} is required."
+            raise AppError(400, msg, "field_required")
+
+        if not val.strip():
+            continue
+
+        preset = w.get("validationPreset") or "none"
+        if preset == "none" or preset == "match_field":
+            continue
+        if preset == "min_length":
+            min_len = int(w.get("validationMinLength") or 6)
+            if len(val) < min_len:
+                msg = (w.get("validationErrorMessage") or "").strip() or f"{label} must be at least {min_len} characters."
+                raise AppError(400, msg, "field_invalid")
+            continue
+
+        pattern = (
+            (w.get("validationRegex") or "")
+            if preset == "custom_regex"
+            else _PRESET_REGEXES.get(preset, ("", ""))[0]
+        )
+        default_err = _PRESET_REGEXES.get(preset, ("", "Invalid value."))[1]
+        if pattern:
+            try:
+                if not re.search(pattern, val):
+                    msg = (w.get("validationErrorMessage") or "").strip() or default_err
+                    raise AppError(400, msg, "field_invalid")
+            except re.error:
+                pass
+
+
 def signup_user(db: Session, project: Project, payload: AuthSignupRequest) -> AuthSignupResponse:
     settings = get_settings()
     allow_signup, _ = _resolved_flow_flags(db, project)
@@ -203,6 +294,12 @@ def signup_user(db: Session, project: Project, payload: AuthSignupRequest) -> Au
                 "plan_limit_reached",
             )
 
+    _, preset_cfg = get_active_preset_for_project(db, project.id)
+    _validate_signup_widgets(preset_cfg, payload)
+    flow_cfg = preset_cfg.get("flow") if isinstance(preset_cfg, dict) else None
+    sign_up_mode = flow_cfg.get("signUpMode", "otp") if isinstance(flow_cfg, dict) else "otp"
+    is_direct_signup = sign_up_mode == "direct"
+
     pw_hash, salt = hash_password(payload.password)
     user = EndUser(
         id=f"usr_{secrets.token_hex(6)}",
@@ -211,7 +308,7 @@ def signup_user(db: Session, project: Project, payload: AuthSignupRequest) -> Au
         display_name=payload.fullName.strip() if payload.fullName else None,
         password_hash=pw_hash,
         salt=salt,
-        verified=0,
+        verified=1 if is_direct_signup else 0,
         role="user",
         created_at=int(time.time()),
     )
@@ -225,6 +322,18 @@ def signup_user(db: Session, project: Project, payload: AuthSignupRequest) -> Au
             "An account with this identifier already exists.",
             "user_exists",
         ) from exc
+
+    if is_direct_signup:
+        session = _issue_session(db, project, user)
+        record_audit_event(db, project.id, "signup", identifier, "success", f"Channel: {payload.channel} (direct)")
+        db.commit()
+        return AuthSignupResponse(
+            status="authenticated",
+            accessToken=session.accessToken,
+            refreshToken=session.refreshToken,
+            expiresInSeconds=session.expiresInSeconds,
+            user=session.user,
+        )
 
     otp = _upsert_otp(db, project, identifier, "signup")
     record_audit_event(db, project.id, "signup", identifier, "success", f"Channel: {payload.channel}")

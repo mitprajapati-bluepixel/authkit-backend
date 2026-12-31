@@ -45,6 +45,8 @@ def get_current_project(
     project = db.scalar(select(Project).where(Project.api_key == api_key.strip()))
     if not project:
         raise AppError(401, "Invalid or missing X-AuthKit-Key", "invalid_api_key")
+    if not getattr(project, "is_active", 1):
+        raise AppError(403, "This project has been deactivated by its owner.", "project_deactivated")
     return project
 
 
