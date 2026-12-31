@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, health, jwks, portal
+from app.api.routes import assets, auth, health, jwks, portal
 from app.core.config import get_settings
 from app.core.exceptions import AppError, app_error_handler
 from app.db.session import init_db
@@ -37,7 +37,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "X-AuthKit-Key"],
     )
 
@@ -55,6 +55,7 @@ def create_app() -> FastAPI:
     app.include_router(jwks.router)
     app.include_router(portal.router)
     app.include_router(auth.router)
+    app.include_router(assets.router)
 
     return app
 

@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     )
     debug_otp: bool = True
 
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+
     rate_limit_requests: int = 60
     rate_limit_window_seconds: int = 60
 

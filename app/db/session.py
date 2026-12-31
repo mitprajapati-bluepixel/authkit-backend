@@ -48,14 +48,34 @@ def _ensure_project_token_columns() -> None:
         ("allowed_sha256", "VARCHAR(512)"),
         ("terms_url", "VARCHAR(512)"),
         ("privacy_url", "VARCHAR(512)"),
+        ("custom_roles_json", "TEXT"),
+        ("default_role", "VARCHAR(32)"),
+        ("is_active", "INTEGER NOT NULL DEFAULT 1"),
+    ]
+    developer_migrations = [
+        ("plan", "VARCHAR(16) NOT NULL DEFAULT 'free'"),
     ]
     user_migrations = [
         ("role", "VARCHAR(32) NOT NULL DEFAULT 'user'"),
+        ("custom_claims_json", "TEXT"),
+        ("totp_secret", "VARCHAR(64)"),
+        ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("totp_backup_codes_json", "TEXT"),
         ("disabled", "INTEGER NOT NULL DEFAULT 0"),
         ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
         ("locked_until", "INTEGER NOT NULL DEFAULT 0"),
     ]
+    token_migrations = [
+        ("device_name", "VARCHAR(120)"),
+        ("ip_address", "VARCHAR(64)"),
+        ("last_active_at", "INTEGER NOT NULL DEFAULT 0"),
+    ]
     with engine.begin() as conn:
+        dev_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(developers)")).fetchall()}
+        for col_name, col_def in developer_migrations:
+            if col_name not in dev_cols:
+                conn.execute(text(f"ALTER TABLE developers ADD COLUMN {col_name} {col_def}"))
+
         proj_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(projects)")).fetchall()}
         for col_name, col_def in project_migrations:
             if col_name not in proj_cols:
@@ -65,6 +85,11 @@ def _ensure_project_token_columns() -> None:
         for col_name, col_def in user_migrations:
             if col_name not in user_cols:
                 conn.execute(text(f"ALTER TABLE end_users ADD COLUMN {col_name} {col_def}"))
+
+        tok_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(refresh_tokens)")).fetchall()}
+        for col_name, col_def in token_migrations:
+            if col_name not in tok_cols:
+                conn.execute(text(f"ALTER TABLE refresh_tokens ADD COLUMN {col_name} {col_def}"))
 
 
 def get_db() -> Generator[Session, None, None]:
