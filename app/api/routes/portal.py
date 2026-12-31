@@ -14,26 +14,43 @@ from app.schemas.portal import (
     AuditLogsResponse,
     CreateProjectRequest,
     CreateProjectResponse,
+    CreateProjectUserRequest,
+    CreateWebhookRequest,
     DebugTokenRequest,
     DebugTokenResponse,
+    DeleteProjectRoleRequest,
+    DeleteProjectRoleResponse,
     PortalAuthResponse,
     PortalLoginRequest,
     PortalSignupRequest,
+    ProjectAnalyticsResponse,
     ProjectListResponse,
     ProjectUserOut,
     ProjectUsersResponse,
     RevokeAllSessionsRequest,
     RevokeAllSessionsResponse,
+    RevokeSingleSessionRequest,
+    RoleUsageResponse,
     RotateKeyRequest,
     RotateKeyResponse,
     SaveUiPresetRequest,
     SaveUiPresetResponse,
+    TestWebhookRequest,
     UiPresetsResponse,
+    UpdateAccountPlanRequest,
+    UpdateAccountPlanResponse,
+    UpdateProjectGeneralRequest,
     UpdateProjectPlanRequest,
+    UpdateProjectRolesRequest,
     UpdateProjectSettingsRequest,
     UpdateProjectSettingsResponse,
+    UpdateProjectStatusRequest,
     UpdateProjectUserRequest,
     UserActionRequest,
+    UserSessionsResponse,
+    WebhookDeliveriesResponse,
+    WebhookEndpointOut,
+    WebhooksResponse,
 )
 from app.services import portal_service, ui_preset_service
 
@@ -111,6 +128,59 @@ def delete_project(
 
 
 @router.post(
+    "/account/plan",
+    response_model=UpdateAccountPlanResponse,
+    responses={401: {"model": ErrorResponse}},
+    summary="Switch Account Plan (Free / Premium)",
+)
+def update_account_plan(
+    payload: UpdateAccountPlanRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return portal_service.update_account_plan(db, developer["sub"], payload.plan)
+
+
+@router.post(
+    "/projects/status",
+    response_model=UpdateProjectSettingsResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Activate or Deactivate Project",
+)
+def update_project_status(
+    payload: UpdateProjectStatusRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> UpdateProjectSettingsResponse:
+    return portal_service.update_project_status(
+        db, developer["sub"], payload.projectId, payload.is_active
+    )
+
+
+@router.post(
+    "/projects/general",
+    response_model=UpdateProjectSettingsResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Update Project General Settings",
+)
+def update_project_general(
+    payload: UpdateProjectGeneralRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> UpdateProjectSettingsResponse:
+    return portal_service.update_project_general(
+        db,
+        developer["sub"],
+        payload.projectId,
+        payload.name,
+        payload.package_name,
+        payload.allowed_sha256,
+        payload.terms_url,
+        payload.privacy_url,
+    )
+
+
+@router.post(
     "/projects/plan",
     response_model=UpdateProjectSettingsResponse,
     responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
@@ -166,6 +236,63 @@ def update_project_settings(
     return portal_service.update_project_settings(db, developer["sub"], payload)
 
 
+@router.post(
+    "/projects/roles",
+    response_model=UpdateProjectSettingsResponse,
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Update Custom Roles for a Project",
+)
+def update_project_roles(
+    payload: UpdateProjectRolesRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> UpdateProjectSettingsResponse:
+    return portal_service.update_project_roles(db, developer["sub"], payload)
+
+
+@router.get(
+    "/projects/roles/usage",
+    response_model=RoleUsageResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Get User Count for a Role",
+)
+def get_project_role_usage(
+    projectId: str = Query(..., min_length=1),
+    role: str = Query(..., min_length=1, max_length=32),
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> RoleUsageResponse:
+    return portal_service.get_project_role_usage(db, developer["sub"], projectId, role)
+
+
+@router.post(
+    "/projects/roles/delete",
+    response_model=DeleteProjectRoleResponse,
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Delete a Role and All Assigned Users",
+)
+def delete_project_role(
+    payload: DeleteProjectRoleRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> DeleteProjectRoleResponse:
+    return portal_service.delete_project_role(db, developer["sub"], payload)
+
+
+@router.post(
+    "/projects/users",
+    response_model=ProjectUserOut,
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    summary="Create End-User from Web Portal",
+)
+def create_project_user(
+    payload: CreateProjectUserRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> ProjectUserOut:
+    return portal_service.create_project_user(db, developer["sub"], payload)
+
+
 @router.get(
     "/projects/users",
     response_model=ProjectUsersResponse,
@@ -219,6 +346,120 @@ def delete_project_user(
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
     return portal_service.delete_project_user(db, developer["sub"], projectId, user_id)
+
+
+@router.get(
+    "/projects/users/{user_id}/sessions",
+    response_model=UserSessionsResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="List Active Device Sessions for an End-User",
+)
+def list_user_sessions(
+    user_id: str,
+    projectId: str = Query(..., min_length=1),
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> UserSessionsResponse:
+    return portal_service.list_user_sessions(db, developer["sub"], projectId, user_id)
+
+
+@router.post(
+    "/projects/users/revoke-session",
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Revoke a Single Device Session for an End-User",
+)
+def revoke_single_session(
+    payload: RevokeSingleSessionRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    return portal_service.revoke_single_session(
+        db, developer["sub"], payload.projectId, payload.userId, payload.sessionId
+    )
+
+
+@router.get(
+    "/projects/webhooks",
+    response_model=WebhooksResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="List Project Webhooks",
+)
+def list_webhooks(
+    projectId: str = Query(..., min_length=1),
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> WebhooksResponse:
+    return portal_service.list_webhooks(db, developer["sub"], projectId)
+
+
+@router.post(
+    "/projects/webhooks",
+    response_model=WebhookEndpointOut,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Create Project Webhook",
+)
+def create_webhook(
+    payload: CreateWebhookRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> WebhookEndpointOut:
+    return portal_service.create_webhook(db, developer["sub"], payload)
+
+
+@router.delete(
+    "/projects/webhooks/{webhook_id}",
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Delete Project Webhook",
+)
+def delete_webhook(
+    webhook_id: str,
+    projectId: str = Query(..., min_length=1),
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    return portal_service.delete_webhook(db, developer["sub"], projectId, webhook_id)
+
+
+@router.get(
+    "/projects/webhooks/deliveries",
+    response_model=WebhookDeliveriesResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="List Recent Webhook Deliveries",
+)
+def list_webhook_deliveries(
+    projectId: str = Query(..., min_length=1),
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> WebhookDeliveriesResponse:
+    return portal_service.list_webhook_deliveries(db, developer["sub"], projectId)
+
+
+@router.post(
+    "/projects/webhooks/test",
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Send Test Event to Project Webhooks",
+)
+def test_webhook(
+    payload: TestWebhookRequest,
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    return portal_service.test_webhook(db, developer["sub"], payload.projectId, payload.webhookId)
+
+
+@router.get(
+    "/projects/analytics",
+    response_model=ProjectAnalyticsResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Project Auth Analytics & Time-Series",
+)
+def get_project_analytics(
+    projectId: str = Query(..., min_length=1),
+    granularity: str = Query(default="week", pattern="^(day|week|month)$"),
+    developer: dict[str, Any] = Depends(get_current_developer),
+    db: Session = Depends(get_db),
+) -> ProjectAnalyticsResponse:
+    return portal_service.get_project_analytics(db, developer["sub"], projectId, granularity)
 
 
 @router.get(
