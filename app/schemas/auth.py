@@ -10,6 +10,17 @@ class AuthSignupRequest(BaseModel):
     password: str = Field(min_length=6, max_length=128, examples=["UserPass1!"])
     fullName: str | None = Field(default=None, max_length=120, examples=["Alex Rivera"])
     channel: Literal["email", "phone"] = "email"
+    customClaims: dict[str, Any] = Field(default_factory=dict)
+    customFields: dict[str, str] = Field(default_factory=dict)
+
+
+class AuthUserOut(BaseModel):
+    id: str
+    identifier: str
+    displayName: str | None = None
+    role: str = "user"
+    customClaims: dict[str, Any] = Field(default_factory=dict)
+    totpEnabled: bool = False
 
 
 class AuthSignupResponse(BaseModel):
@@ -18,18 +29,15 @@ class AuthSignupResponse(BaseModel):
         default=None,
         description="Returned only when AUTHKIT_DEBUG_OTP=true in development.",
     )
+    accessToken: str | None = None
+    refreshToken: str | None = None
+    expiresInSeconds: int | None = None
+    user: AuthUserOut | None = None
 
 
 class AuthLoginRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=255, examples=["user@fitpulse.com"])
     password: str = Field(min_length=1, max_length=128, examples=["UserPass1!"])
-
-
-class AuthUserOut(BaseModel):
-    id: str
-    identifier: str
-    displayName: str | None = None
-    role: str = "user"
 
 
 class SessionResponse(BaseModel):
@@ -78,6 +86,10 @@ class ResetPasswordRequest(BaseModel):
 
 class ResetPasswordResponse(BaseModel):
     reset: bool = True
+    accessToken: str | None = None
+    refreshToken: str | None = None
+    expiresInSeconds: int | None = None
+    user: AuthUserOut | None = None
 
 
 class RefreshTokenRequest(BaseModel):
@@ -104,3 +116,49 @@ class RemoteSdkConfigResponse(BaseModel):
     privacyUrl: str | None = None
     activePresetName: str = "Default"
     activeUiPreset: dict[str, Any] = Field(default_factory=dict)
+
+
+class SdkUserSummary(BaseModel):
+    id: str
+    identifier: str
+    displayName: str | None = None
+    role: str = "user"
+    customClaims: dict[str, Any] = Field(default_factory=dict)
+    verified: bool = False
+    disabled: bool = False
+    totpEnabled: bool = False
+    createdAt: int
+
+
+class SdkUsersResponse(BaseModel):
+    users: list[SdkUserSummary]
+
+
+class ActiveSessionOut(BaseModel):
+    id: str
+    deviceName: str | None = None
+    ipAddress: str | None = None
+    lastActiveAt: int
+    expiresAt: int
+
+
+class ActiveSessionsResponse(BaseModel):
+    sessions: list[ActiveSessionOut]
+
+
+class RevokeSessionRequest(BaseModel):
+    sessionId: str = Field(min_length=1)
+
+
+class TotpSetupResponse(BaseModel):
+    secret: str
+    otpauthUri: str
+    backupCodes: list[str]
+
+
+class TotpVerifyRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+
+
+class TotpStatusResponse(BaseModel):
+    totpEnabled: bool
