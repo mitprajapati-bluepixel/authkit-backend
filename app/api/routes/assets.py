@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
 import uuid
 from pathlib import Path
@@ -17,7 +18,11 @@ from app.models.entities import Project
 
 router = APIRouter(tags=["Assets"])
 
-UPLOAD_DIR = Path(__file__).resolve().parents[3] / "uploads"
+UPLOAD_DIR = (
+    Path("/tmp/authkit_uploads")
+    if os.environ.get("VERCEL")
+    else Path(__file__).resolve().parents[3] / "uploads"
+)
 MAX_ASSET_BYTES = 5 * 1024 * 1024  # 5 MB
 
 ALLOWED_MIME_TO_EXT = {

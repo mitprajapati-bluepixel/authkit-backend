@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -57,4 +58,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    if os.environ.get("VERCEL") and s.database_url == "sqlite:///./authkit_cloud.db":
+        s.database_url = "sqlite:////tmp/authkit_cloud.db"
+    return s
