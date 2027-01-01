@@ -73,7 +73,7 @@ def upload_project_asset(
 ) -> UploadAssetResponse:
     project = (
         db.query(Project)
-        .filter(Project.id == project_id, Project.owner_id == developer["sub"])
+        .filter(Project.id == project_id, Project.developer_id == developer["sub"])
         .first()
     )
     if project is None:

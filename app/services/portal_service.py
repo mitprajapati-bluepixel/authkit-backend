@@ -255,6 +255,7 @@ def create_project(
         created_at=now,
     )
     db.add(project)
+    db.flush()
     record_audit_event(db, project_id, "project_created", developer_id, "success", f"Plan: {payload.plan}")
     db.commit()
     db.refresh(project)
