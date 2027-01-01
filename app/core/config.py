@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     rate_limit_requests: int = 60
     rate_limit_window_seconds: int = 60
 
+    supabase_url: str = ""
+    supabase_secret_key: str = ""
+    supabase_bucket: str = "authkit-assets"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -7,12 +7,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_developer
+from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import Project
 
@@ -100,8 +102,40 @@ def upload_project_asset(
     if len(binary) > MAX_ASSET_BYTES:
         raise HTTPException(status_code=400, detail="Image exceeds 5 MB limit")
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     asset_id = f"{uuid.uuid4().hex}.{ext}"
+    settings = get_settings()
+    supabase_url = settings.supabase_url.strip().rstrip("/")
+    supabase_key = settings.supabase_secret_key.strip()
+    bucket = settings.supabase_bucket.strip() or "authkit-assets"
+
+    if supabase_url and supabase_key:
+        object_path = f"{project_id}/{asset_id}"
+        upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
+        resp = httpx.post(
+            upload_url,
+            headers={
+                "Authorization": f"Bearer {supabase_key}",
+                "apikey": supabase_key,
+                "Content-Type": mime,
+                "x-upsert": "true",
+            },
+            content=binary,
+            timeout=20.0,
+        )
+        if resp.status_code not in (200, 201):
+            raise HTTPException(
+                status_code=502,
+                detail=f"Failed to upload asset to Supabase Storage ({resp.status_code})",
+            )
+        public_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
+        return UploadAssetResponse(
+            assetId=asset_id,
+            url=public_url,
+            contentType=mime,
+            sizeBytes=len(binary),
+        )
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     target_path = UPLOAD_DIR / asset_id
     target_path.write_bytes(binary)
 
