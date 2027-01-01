@@ -20,7 +20,11 @@ def _build_engine():
     elif db_url.startswith("postgresql://"):
         db_url = "postgresql+psycopg://" + db_url[len("postgresql://"):]
     is_sqlite = db_url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    connect_args = (
+        {"check_same_thread": False}
+        if is_sqlite
+        else {"prepare_threshold": None, "sslmode": "require"}
+    )
     return create_engine(
         db_url,
         connect_args=connect_args,
